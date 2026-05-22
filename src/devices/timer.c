@@ -29,6 +29,13 @@ static bool too_many_loops (unsigned loops);
 static void busy_wait (int64_t loops);
 static void real_time_sleep (int64_t num, int32_t denom);
 static void real_time_delay (int64_t num, int32_t denom);
+static struct list sleep_list;
+
+struct sleep_item {
+  int64_t wake_ticks;
+  struct semaphore sema;
+  struct list_elem elem;
+};
 
 /** Sets up the timer to interrupt TIMER_FREQ times per second,
    and registers the corresponding interrupt. */
@@ -37,6 +44,7 @@ timer_init (void)
 {
   pit_configure_channel (0, 2, TIMER_FREQ);
   intr_register_ext (0x20, timer_interrupt, "8254 Timer");
+  list_init(&sleep_list);
 }
 
 /** Calibrates loops_per_tick, used to implement brief delays. */
@@ -89,11 +97,22 @@ timer_elapsed (int64_t then)
 void
 timer_sleep (int64_t ticks) 
 {
+  if (ticks <= 0) 
+    return;
+  
   int64_t start = timer_ticks ();
 
   ASSERT (intr_get_level () == INTR_ON);
-  while (timer_elapsed (start) < ticks) 
-    thread_yield ();
+  enum intr_level old_level = intr_disable();
+
+  struct sleep_item item;
+  item.wake_ticks = start + ticks;
+  sema_init (&item.sema, 0);
+
+  list_push_back(&sleep_list, &item.elem);
+
+  intr_set_level(old_level);
+  sema_down(&item.sema);
 }
 
 /** Sleeps for approximately MS milliseconds.  Interrupts must be
@@ -172,6 +191,16 @@ timer_interrupt (struct intr_frame *args UNUSED)
 {
   ticks++;
   thread_tick ();
+
+  for (struct list_elem *e = list_begin(&sleep_list); e != list_end(&sleep_list); ) {
+    struct sleep_item *item = list_entry(e, struct sleep_item, elem);
+    if (item->wake_ticks <= ticks) {
+      sema_up(&item->sema);
+      e = list_remove(e);
+    } else {
+      e = list_next(e);
+    }
+  }
 }
 
 /** Returns true if LOOPS iterations waits for more than one timer

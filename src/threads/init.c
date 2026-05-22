@@ -134,7 +134,61 @@ pintos_init (void)
     run_actions (argv);
   } else {
     // TODO: no command line passed to kernel. Run interactively 
+    
+    while (true) {
+      printf("PUOS>");
+      int size = 256;
+      int length = 0;
+      char *input_buf = malloc(256);
+      if (input_buf == NULL) {
+        printf("Failed to allocate memory for input buffer.\n");
+        continue;
+      }
+      char *temp = input_buf;
+      while (true) {
+        if (temp - input_buf + 1 >= size) {
+          size *= 2;
+          char *new_buf = realloc(input_buf, size);
+          if (new_buf == NULL) {
+            printf("Failed to allocate memory for input buffer.\n");
+            free(input_buf);
+            input_buf = NULL;
+            break;
+          } else {
+            input_buf = new_buf;
+          }
+          
+          temp = input_buf + length;
+        }
+        char c = input_getc();
+        if (c == '\n' || c == '\r') {
+          *temp = '\0';
+          printf("\n");
+          break;
+        } else {
+          if (c >= 32 && c <= 126) {
+            *temp++ = c;
+            length++;
+            printf("%c", c);
+          }
+          
+        }
+      }
+      if (input_buf == NULL) {
+        continue;
+      }
+
+      if (strcmp(input_buf, "whoami") == 0) {
+        printf("Zhuoyuan Li\n");
+      } else if (strcmp(input_buf, "exit") == 0) {
+        free(input_buf);
+        break;
+      } else {
+        printf("Invalid command: %s\n", input_buf);
+      }
+      free(input_buf);
   }
+}
 
   /* Finish up. */
   shutdown ();
